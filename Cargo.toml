@@ -15,13 +15,14 @@ rust-version = "1.85"
 authors = ["nat-pvt <nat-pvt@users.noreply.github.com>"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/nat-pvt/klear"
+publish = false
 keywords = ["audio", "dsp", "noise-suppression", "equalizer", "windows"]
 categories = ["multimedia::audio"]
 
 [workspace.dependencies]
-klear-dsp = { path = "crates/klear-dsp" }
-klear-ai = { path = "crates/klear-ai" }
-klear-presets = { path = "crates/klear-presets" }
+klear-dsp = { version = "0.1.0", path = "crates/klear-dsp" }
+klear-ai = { version = "0.1.0", path = "crates/klear-ai" }
+klear-presets = { version = "0.1.0", path = "crates/klear-presets" }
 
 clap = { version = "4.5", features = ["derive"] }
 hound = "3.5"

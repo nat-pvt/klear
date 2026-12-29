@@ -5,7 +5,7 @@
 //! - Biquad frequency response accuracy
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::cell::Cell;
 
 use klear_dsp::{
     Biquad, BiquadParams, MicChain, MicChainConfig, OutputChain, OutputChainConfig, db_to_linear,
@@ -13,15 +13,18 @@ use klear_dsp::{
 
 struct CountingAllocator;
 
-static COUNTING: AtomicBool = AtomicBool::new(false);
-static ALLOC_COUNT: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    static COUNTING_THIS_THREAD: Cell<bool> = const { Cell::new(false) };
+    static ALLOC_COUNT_THIS_THREAD: Cell<usize> = const { Cell::new(0) };
+}
 
-// SAFETY: Delegates directly to `System` allocator while counting allocations when armed.
+// SAFETY: Delegates directly to `System` allocator while counting allocations only on the armed thread.
 #[allow(unsafe_code)]
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if COUNTING.load(Ordering::Relaxed) {
-            ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
+        let is_counting = COUNTING_THIS_THREAD.try_with(Cell::get).unwrap_or(false);
+        if is_counting {
+            let _ = ALLOC_COUNT_THIS_THREAD.try_with(|c| c.set(c.get() + 1));
         }
         // SAFETY: Caller upholds `GlobalAlloc::alloc` contract.
         unsafe { System.alloc(layout) }
@@ -43,12 +46,12 @@ fn dsp_chains_perform_zero_heap_allocations_in_realtime_loop() {
     let mut mono = [0.0_f32; 480];
     let mut stereo = [0.0_f32; 960];
 
-    // Warm up once before arming allocator guard
+    // Warm up once before arming per-thread allocator guard
     let _ = mic.process_block(&mut mono);
     let _ = out.process_interleaved(&mut stereo);
 
-    ALLOC_COUNT.store(0, Ordering::SeqCst);
-    COUNTING.store(true, Ordering::SeqCst);
+    ALLOC_COUNT_THIS_THREAD.with(|c| c.set(0));
+    COUNTING_THIS_THREAD.with(|c| c.set(true));
 
     for block in 0..100_u32 {
         for (i, sample) in mono.iter_mut().enumerate() {
@@ -63,8 +66,8 @@ fn dsp_chains_perform_zero_heap_allocations_in_realtime_loop() {
         let _ = out.process_interleaved(&mut stereo);
     }
 
-    COUNTING.store(false, Ordering::SeqCst);
-    let allocs = ALLOC_COUNT.load(Ordering::SeqCst);
+    COUNTING_THIS_THREAD.with(|c| c.set(false));
+    let allocs = ALLOC_COUNT_THIS_THREAD.with(Cell::get);
     assert_eq!(allocs, 0, "real-time DSP loop allocated {allocs} times");
 }
 
