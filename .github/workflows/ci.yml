@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux-fast:
+    name: Linux Fast (fmt, clippy, DSP tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (portable crates)
+        run: >
+          cargo clippy
+          -p klear-dsp
+          -p klear-ai
+          -p klear-presets
+          -p klear-ipc
+          -p klear-bench
+          --all-targets -- -D warnings
+
+      - name: Unit, invariant & zero-alloc RT tests
+        run: >
+          cargo test
+          -p klear-dsp
+          -p klear-ai
+          -p klear-presets
+          -p klear-ipc
+          -p klear-bench
+
+      - name: Real-time CPU budget smoke benchmark
+        run: cargo run --release -p klear-bench -- --synthetic --seconds 5 --assert-budget
+
+  windows-full:
+    name: Windows MSVC Full Workspace
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Clippy (full workspace)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test (full workspace)
+        run: cargo test --workspace
+
+  security-licenses:
+    name: Security & License Audit (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run cargo-deny
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check

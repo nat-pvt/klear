@@ -1,0 +1,12 @@
+/target/
+**/*.rs.bk
+*.pdb
+*.log
+*.wav
+!crates/**/tests/fixtures/*.wav
+.env
+.DS_Store
+Thumbs.db
+models/
+dist/
+packaging/inno/Output/

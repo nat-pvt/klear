@@ -1,0 +1,86 @@
+# Synchronized automatically via .github/workflows/labels-sync.yml
+
+# Types
+- name: "type: bug"
+  color: "d73a4a"
+  description: "Something is broken or causes an audio crash/glitch"
+
+- name: "type: feature"
+  color: "0e8a16"
+  description: "New user-facing feature or enhancement"
+
+- name: "type: perf"
+  color: "fbca04"
+  description: "CPU, RAM, GPU, or audio latency optimization"
+
+- name: "type: docs"
+  color: "0075ca"
+  description: "Documentation, README, or contributor guides"
+
+- name: "type: deps"
+  color: "5319e7"
+  description: "Cargo or GitHub Actions dependency updates"
+
+- name: "type: chore"
+  color: "c5def5"
+  description: "Maintenance, CI/CD, or internal refactoring"
+
+# Areas
+- name: "area: dsp"
+  color: "1d76db"
+  description: "EQ, Noise Gate, Compressor, Limiter (klear-dsp)"
+
+- name: "area: ai"
+  color: "0052cc"
+  description: "RNNoise, DeepFilterNet3, model downloads (klear-ai)"
+
+- name: "area: presets"
+  color: "5319e7"
+  description: "Profiles, AutoEQ / Equalizer APO parser (klear-presets)"
+
+- name: "area: mixer"
+  color: "006b75"
+  description: "Per-app WASAPI mixer & device switching (klear-win-audio)"
+
+- name: "area: apo"
+  color: "b60205"
+  description: "Windows COM APO DLL, registry, rollback (klear-win-apo)"
+
+- name: "area: ui"
+  color: "a2eeef"
+  description: "Native iced desktop interface (klear-ui)"
+
+- name: "area: tray"
+  color: "bfdadc"
+  description: "Background tray daemon, hotkeys, IPC (klear-tray)"
+
+- name: "area: packaging"
+  color: "d4c5f9"
+  description: "Inno Setup installer, Winget, release automation"
+
+# Priority
+- name: "priority: critical"
+  color: "b60205"
+  description: "System audio loss, APO crash, or security vulnerability"
+
+- name: "priority: high"
+  color: "d93f0b"
+  description: "Major bug or release blocker"
+
+# Status
+- name: "status: triage"
+  color: "ededed"
+  description: "Needs maintainer triage"
+
+- name: "status: blocked"
+  color: "e99695"
+  description: "Waiting on an upstream dependency or more information"
+
+# Community
+- name: "good first issue"
+  color: "7057ff"
+  description: "Good starting point for first-time contributors"
+
+- name: "help wanted"
+  color: "008672"
+  description: "Community contributions are especially welcome"

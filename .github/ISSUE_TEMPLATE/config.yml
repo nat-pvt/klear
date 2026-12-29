@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: GitHub Discussions (Questions & Ideas)
+    url: https://github.com/nat-pvt/klear/discussions
+    about: Ask usage questions or discuss architecture and roadmap ideas.
+  - name: Security Vulnerability Report (Private)
+    url: https://github.com/nat-pvt/klear/security/advisories/new
+    about: Report security issues privately instead of opening a public issue.

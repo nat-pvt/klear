@@ -1,0 +1,31 @@
+name: Headphone AutoEQ Preset Request
+description: Request adding a built-in headphone EQ preset to Klear's catalog.
+title: "[Preset]: "
+labels: ["type: feature", "area: presets", "good first issue"]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Headphone Brand & Model
+      placeholder: "e.g. Sennheiser HD 560S"
+    validations:
+      required: true
+
+  - type: input
+    id: source_url
+    attributes:
+      label: AutoEQ / Oratory1990 Measurement Link
+      placeholder: "https://github.com/jaakkopasanen/AutoEq/..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: eq_txt
+    attributes:
+      label: Equalizer APO / ParametricEQ `.txt` Content (optional)
+      placeholder: |
+        Preamp: -6.2 dB
+        Filter 1: ON PK Fc 105 Hz Gain 5.5 dB Q 0.70
+      render: text
+    validations:
+      required: false

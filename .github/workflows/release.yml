@@ -1,0 +1,92 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release-windows:
+    name: Build & Draft Release (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag matches workspace version
+        shell: pwsh
+        run: |
+          $tagVersion = "${{ github.ref_name }}".TrimStart("v")
+          $cargoToml = Get-Content Cargo.toml -Raw
+          if ($cargoToml -match 'version\s*=\s*"([^"]+)"') {
+            $pkgVersion = $Matches[1]
+          } else {
+            throw "Could not find workspace version in Cargo.toml"
+          }
+          if ($tagVersion -ne $pkgVersion) {
+            throw "Tag version ($tagVersion) does not match Cargo.toml workspace version ($pkgVersion)"
+          }
+          Write-Host "Verified release version: $tagVersion"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run full workspace tests
+        run: cargo test --workspace --release
+
+      - name: Build release binaries
+        run: cargo build --workspace --release
+
+      - name: Package portable ZIP & optional Inno Setup installer
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}"
+          New-Item -ItemType Directory -Force -Path dist/stage | Out-Null
+
+          Get-ChildItem -Path target/release -Filter "klear*.exe" | Copy-Item -Destination dist/stage/
+          Get-ChildItem -Path target/release -Filter "klear*.dll" | Copy-Item -Destination dist/stage/
+          Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE -Destination dist/stage/
+
+          $zipPath = "dist/Klear-$version-windows-x64.zip"
+          Compress-Archive -Path dist/stage/* -DestinationPath $zipPath -Force
+
+          if (Test-Path "packaging/inno/klear.iss") {
+            iscc "/DMyAppVersion=$($version.TrimStart('v'))" packaging/inno/klear.iss
+            Get-ChildItem -Path packaging/inno/Output -Filter "*.exe" | Copy-Item -Destination dist/
+          }
+
+          $hashes = Get-ChildItem -Path dist -File | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          }
+          $hashes | Out-File -FilePath dist/SHA256SUMS.txt -Encoding ascii
+
+      - name: Generate release notes with git-cliff
+        id: cliff
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --latest --strip header
+        env:
+          OUTPUT: dist/RELEASE_NOTES.md
+
+      - name: Create Draft GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: ${{ contains(github.ref_name, '-') || startsWith(github.ref_name, 'v0.') }}
+          body_path: dist/RELEASE_NOTES.md
+          files: |
+            dist/Klear-*.zip
+            dist/Klear-Setup-*.exe
+            dist/SHA256SUMS.txt

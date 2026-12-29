@@ -1,0 +1,21 @@
+[package]
+name = "klear-bench"
+description = "Cross-platform offline WAV processor and real-time CPU benchmark CLI for Klear"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+hound.workspace = true
+klear-ai.workspace = true
+klear-dsp.workspace = true
+klear-presets.workspace = true

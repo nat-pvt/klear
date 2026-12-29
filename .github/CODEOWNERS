@@ -1,0 +1,9 @@
+# Default owner for Klear
+* @nat-pvt
+
+# High-sensitivity paths (CI/CD, security, Windows COM APO, packaging)
+/.github/ @nat-pvt
+/deny.toml @nat-pvt
+/AGENTS.md @nat-pvt
+/crates/klear-win-apo/ @nat-pvt
+/packaging/ @nat-pvt

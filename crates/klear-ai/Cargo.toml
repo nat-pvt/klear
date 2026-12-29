@@ -1,0 +1,20 @@
+[package]
+name = "klear-ai"
+description = "Modular real-time AI noise suppression backends for Klear (RNNoise + on-demand DeepFilterNet3)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+klear-dsp.workspace = true
+nnnoiseless.workspace = true
+serde.workspace = true
+thiserror.workspace = true

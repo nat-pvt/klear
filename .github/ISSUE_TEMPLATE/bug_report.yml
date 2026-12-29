@@ -1,0 +1,73 @@
+name: Bug Report
+description: Report a crash, audio glitch, resource spike, or unexpected behavior in Klear.
+title: "[Bug]: "
+labels: ["type: bug", "status: triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping make Klear rock-solid! Please fill out the details below so we can reproduce the issue quickly.
+
+  - type: input
+    id: klear_version
+    attributes:
+      label: Klear Version
+      placeholder: "e.g. v0.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: windows_version
+    attributes:
+      label: Windows Version & Build
+      placeholder: "e.g. Windows 11 24H2 (Build 26100), x64"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: audio_mode
+    attributes:
+      label: Audio Processing Mode
+      options:
+        - "Windows APO (Zero Virtual Cable)"
+        - "Virtual Cable Fallback (VB-CABLE / Virtual Audio Driver)"
+        - "Offline CLI (klear-bench)"
+        - "Not sure / N/A"
+    validations:
+      required: true
+
+  - type: input
+    id: hardware
+    attributes:
+      label: Audio Devices (Mic / Headphones / Interface)
+      placeholder: "e.g. HyperX QuadCast S + Beyerdynamic DT 990 Pro"
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What Happened?
+      description: Clear description of the bug (include CPU/RAM numbers if reporting a resource issue).
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open Klear...
+        2. Enable ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs
+      description: Paste logs from `%LocalAppData%\Klear\logs\` if available.
+      render: text
+    validations:
+      required: false

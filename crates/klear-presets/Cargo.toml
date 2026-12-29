@@ -1,0 +1,21 @@
+[package]
+name = "klear-presets"
+description = "Profiles, built-in voice/headphone presets, and AutoEQ / Equalizer APO parser for Klear"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+klear-ai.workspace = true
+klear-dsp.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
