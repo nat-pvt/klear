@@ -23,5 +23,5 @@ pub use compressor::{Compressor, CompressorParams};
 pub use eq::ParametricEq;
 pub use gate::{NoiseGate, NoiseGateParams};
 pub use limiter::{BrickwallLimiter, LimiterParams};
-pub use math::{SmoothedParam, db_to_linear, linear_to_db, sanitize_sample};
+pub use math::{SmoothedParam, db_to_linear, linear_to_db, safe_clamp, sanitize_sample};
 pub use meter::{MeterReading, PeakMeter};

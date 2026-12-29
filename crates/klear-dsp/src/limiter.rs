@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::math::{db_to_linear, linear_to_db, sanitize_sample, time_constant_coeff};
+use crate::math::{db_to_linear, linear_to_db, safe_clamp, sanitize_sample, time_constant_coeff};
 
 /// Parameters for [`BrickwallLimiter`].
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -53,7 +53,7 @@ impl BrickwallLimiter {
     pub fn new(sample_rate: f32, params: LimiterParams) -> Self {
         let mut lim = Self {
             params,
-            sample_rate,
+            sample_rate: safe_clamp(sample_rate, 8_000.0, 384_000.0, 48_000.0),
             ceiling_lin: 1.0,
             gain: 1.0,
             release_coeff: 0.0,
@@ -70,7 +70,7 @@ impl BrickwallLimiter {
 
     /// Updates sample rate.
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
-        self.sample_rate = sample_rate;
+        self.sample_rate = safe_clamp(sample_rate, 8_000.0, 384_000.0, 48_000.0);
         self.recompute();
     }
 
@@ -83,7 +83,7 @@ impl BrickwallLimiter {
     #[inline]
     #[must_use]
     pub fn gain_reduction_db(&self) -> f32 {
-        if !self.params.enabled {
+        if !self.params.enabled && (self.gain - 1.0).abs() < 1.0e-5 {
             return 0.0;
         }
         linear_to_db(self.gain).min(0.0)
@@ -96,13 +96,13 @@ impl BrickwallLimiter {
         self.ceiling_lin
     }
 
-    /// Processes a single mono sample, strictly honoring the ceiling.
+    /// Processes a single mono sample, strictly honoring the ceiling when enabled.
     #[inline]
     pub fn process_sample(&mut self, sample: f32) -> f32 {
         let x = sanitize_sample(sample);
         if !self.params.enabled {
-            self.gain = 1.0;
-            return x;
+            let gain = self.release_toward_unity();
+            return sanitize_sample(x * gain);
         }
 
         let gain = self.step_gain(x.abs());
@@ -115,8 +115,8 @@ impl BrickwallLimiter {
         let l = sanitize_sample(left);
         let r = sanitize_sample(right);
         if !self.params.enabled {
-            self.gain = 1.0;
-            return (l, r);
+            let gain = self.release_toward_unity();
+            return (sanitize_sample(l * gain), sanitize_sample(r * gain));
         }
 
         let peak = l.abs().max(r.abs());
@@ -130,13 +130,26 @@ impl BrickwallLimiter {
     /// Processes a mono slice in place.
     #[inline]
     pub fn process_block(&mut self, samples: &mut [f32]) {
-        if !self.params.enabled {
+        if !self.params.enabled && (self.gain - 1.0).abs() < 1.0e-6 {
             self.gain = 1.0;
+            for sample in samples.iter_mut() {
+                *sample = sanitize_sample(*sample);
+            }
             return;
         }
         for sample in samples.iter_mut() {
             *sample = self.process_sample(*sample);
         }
+    }
+
+    #[inline]
+    fn release_toward_unity(&mut self) -> f32 {
+        if (self.gain - 1.0).abs() < 1.0e-6 {
+            self.gain = 1.0;
+        } else {
+            self.gain = 1.0 + self.release_coeff * (self.gain - 1.0);
+        }
+        self.gain
     }
 
     #[inline]
@@ -160,8 +173,10 @@ impl BrickwallLimiter {
     }
 
     fn recompute(&mut self) {
-        let sr = self.sample_rate.max(8_000.0);
-        self.ceiling_lin = db_to_linear(self.params.ceiling_db.clamp(-24.0, 0.0));
-        self.release_coeff = time_constant_coeff(self.params.release_ms.clamp(5.0, 1000.0), sr);
+        let sr = safe_clamp(self.sample_rate, 8_000.0, 384_000.0, 48_000.0);
+        let ceiling_db = safe_clamp(self.params.ceiling_db, -24.0, 0.0, -1.0);
+        let release_ms = safe_clamp(self.params.release_ms, 5.0, 1_000.0, 60.0);
+        self.ceiling_lin = db_to_linear(ceiling_db);
+        self.release_coeff = time_constant_coeff(release_ms, sr);
     }
 }

@@ -25,10 +25,10 @@ jobs:
         run: |
           $tagVersion = "${{ github.ref_name }}".TrimStart("v")
           $cargoToml = Get-Content Cargo.toml -Raw
-          if ($cargoToml -match 'version\s*=\s*"([^"]+)"') {
+          if ($cargoToml -match '(?ms)^\[workspace\.package\]\s*.*?\bversion\s*=\s*"([^"]+)"') {
             $pkgVersion = $Matches[1]
           } else {
-            throw "Could not find workspace version in Cargo.toml"
+            throw "Could not find [workspace.package] version in Cargo.toml"
           }
           if ($tagVersion -ne $pkgVersion) {
             throw "Tag version ($tagVersion) does not match Cargo.toml workspace version ($pkgVersion)"
@@ -62,6 +62,9 @@ jobs:
 
           if (Test-Path "packaging/inno/klear.iss") {
             iscc "/DMyAppVersion=$($version.TrimStart('v'))" packaging/inno/klear.iss
+            if ($LASTEXITCODE -ne 0) {
+              throw "Inno Setup compilation failed with exit code $LASTEXITCODE"
+            }
             Get-ChildItem -Path packaging/inno/Output -Filter "*.exe" | Copy-Item -Destination dist/
           }
 
