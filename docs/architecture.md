@@ -40,15 +40,16 @@ flowchart LR
 
 ### Key Design Principles
 
-* **True 0% GPU & 0 MB VRAM in games:** Closing the UI exits `klear-ui.exe` completely; only `klear-tray.exe` stays in memory.
-* **In-process real-time DSP inside `audiodg.exe`:** Zero extra IPC latency on audio buffers. Configuration changes are propagated via an atomic versioned file/mapping with explicit read ACL for `LOCAL SERVICE`, reloaded lock-free outside the hot path.
+* **True 0% GPU & 0 MB VRAM in games:** Closing the UI exits `klear-ui.exe` completely; only `klear-tray.exe` stays in memory. (Phase 3 UI will also evaluate `iced`'s `tiny-skia` software backend to minimize open-window RAM and GPU driver overhead.)
+* **In-process real-time DSP inside `audiodg.exe`:** Zero extra IPC latency on audio buffers. Configuration changes are propagated via an atomic, CRC-32 checksummed versioned envelope (`%ProgramData%\Klear\state.bin`) with explicit read ACL for `LOCAL SERVICE`, reloaded lock-free outside the hot path.
 * **Fail-safe audio pass-through:** All COM FFI boundaries wrap processing in `std::panic::catch_unwind` (preserving `panic = "unwind"` in `[profile.release]`) and trip an `AtomicBool` bypass fuse on error so system audio never cuts out.
-* **Clean model distribution:** RNNoise (`nnnoiseless`, BSD-3) ships built-in. DeepFilterNet3 weights are downloaded on demand by the user into `%LocalAppData%\Klear\models\` with mandatory SHA-256 verification.
+* **Clean model distribution & Session 0 access:** RNNoise (`nnnoiseless`, BSD-3) ships built-in. DeepFilterNet3 weights are downloaded on demand by the user into `%ProgramData%\Klear\models\` (with read-only ACL for `LOCAL SERVICE` so Session 0 `klear_apo.dll` can read them) with mandatory SHA-256 verification both on download and before APO loading.
+* **Sample-rate & Windows integration boundaries:** Phase 2 (`klear-win-audio`) uses WASAPI shared-mode automatic conversion (`AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`) for non-48 kHz devices and isolates default-device switching (`IPolicyConfig`) behind a documented `unsafe` wrapper; Phase 5 APO adds real-time resampling when the Windows mix format differs from 48 kHz and chains cleanly into Windows 11 CompositeFX (`SFX`/`MFX`/`EFX`) pipelines.
 
 ## 3. DSP Signal Chains
 
 ### Microphone Chain (48 kHz, 10 ms frames = 480 samples)
-`Input` -> `HPF (80 Hz)` -> `AI Denoiser (Bypass / RNNoise / DeepFilterNet3)` -> `Noise Gate (threshold, hysteresis, attack/hold/release)` -> `5-Band Vocal EQ (RBJ Biquads)` -> `Compressor (threshold, ratio, knee, attack/release, makeup)` -> `Brickwall Limiter (-1.0 dBFS)` -> `Output Gain & Mute`.
+`Input` -> `HPF (80 Hz)` -> `AI Denoiser (Bypass / RNNoise / DeepFilterNet3)` -> `Noise Gate (threshold, hysteresis, attack/hold/release)` -> `5-Band Vocal EQ (RBJ Biquads)` -> `Compressor (threshold, ratio, knee, attack/release, makeup)` -> `Output Gain & Mute` -> `Brickwall Limiter (-1.0 dBFS)`.
 
 ### Headphone / Output Chain (Stereo, 44.1 / 48 / 96 kHz)
 `Input` -> `Auto Anti-Clipping Preamp` -> `10-Band Parametric EQ (Peak / LowShelf / HighShelf / LowPass / HighPass)` -> `Soft Limiter (-0.3 dBFS)` -> `Output`.

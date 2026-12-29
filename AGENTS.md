@@ -64,12 +64,12 @@ In `klear-dsp`, `klear-ai`, and `klear-win-apo`, any function called on the real
 
 ## 4. `unsafe` Code & Licensing Policy
 
-* The workspace enables `unsafe_code = "forbid"` by default.
+* The workspace enables `unsafe_code = "deny"` by default, and all portable crates enforce crate-level `#![forbid(unsafe_code)]`.
 * Only `crates/klear-win-audio` and `crates/klear-win-apo` may opt out via crate-level `#![allow(unsafe_code)]`, and **every single `unsafe` block MUST carry a `// SAFETY: ...` comment** explaining the exact invariant upheld.
 * **License hygiene:** All workspace code is dual-licensed `MIT OR Apache-2.0`. Do NOT add GPL, AGPL, or copyleft Rust crates (`deny.toml` enforces this in CI).
 * **AI model weights:**
   * `nnnoiseless` (RNNoise, BSD-3-Clause) is compiled in and enabled by default.
-  * **DeepFilterNet3 weights MUST NEVER be committed to Git or bundled inside installers.** They are downloaded on demand by the user into `%LocalAppData%\Klear\models\` from pinned upstream URLs with mandatory **SHA-256 verification** and clear upstream license attribution.
+  * **DeepFilterNet3 weights MUST NEVER be committed to Git or bundled inside installers.** They are downloaded on demand by the user into `%ProgramData%\Klear\models\` (with read-only ACL for `LOCAL SERVICE` so Phase 5 `klear_apo.dll` in Session 0 `audiodg.exe` can load them) from pinned upstream URLs with mandatory **SHA-256 verification** on download and before APO loading, plus clear upstream license attribution.
 * **Privacy & zero bloat:** Zero accounts, zero telemetry, zero ads, zero background network calls except user-triggered model downloads.
 
 ---

@@ -3,7 +3,8 @@
 //! * **Built-in default:** [`RnnoiseDenoiser`] via `nnnoiseless` (pure Rust, BSD-3-Clause,
 //!   < 1 MB binary footprint, 10 ms frame size at 48 kHz).
 //! * **Optional on-demand (Phase 4):** `DeepFilterNet3` downloaded by the user into
-//!   `%LocalAppData%\Klear\models\` with mandatory SHA-256 verification.
+//!   `%ProgramData%\Klear\models\` (read-only ACL for `LOCAL SERVICE` so Phase 5 `klear_apo.dll`
+//!   in Session 0 `audiodg.exe` can load verified weights) with mandatory SHA-256 verification.
 
 #![forbid(unsafe_code)]
 
@@ -25,13 +26,17 @@ pub const AI_FRAME_SIZE: usize = 480;
 const RNNOISE_SCALE: f32 = 32_768.0;
 const RNNOISE_INV_SCALE: f32 = 1.0 / RNNOISE_SCALE;
 
+/// Relative directory under `%ProgramData%` storing user-downloaded AI models
+/// (readable by `LOCAL SERVICE` for Phase 5 Session 0 APO access).
+pub const MODELS_REL_DIR: &str = r"Klear\models";
+
 /// Selectable noise suppression mode exposed to the user.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DenoiserMode {
     /// No AI noise suppression (zero latency, zero CPU).
     Bypass,
-    /// Built-in `RNNoise` (`nnnoiseless`, ~0.3% CPU, 10 ms frame).
+    /// Built-in `RNNoise` (`nnnoiseless`, ~0.3–1% CPU, 10 ms frame).
     #[default]
     Rnnoise,
     /// On-demand `DeepFilterNet3` (Phase 4 backend, ~1–3% CPU, 0% GPU).
@@ -70,7 +75,8 @@ pub enum ModelStatus {
 /// Upstream metadata for on-demand `DeepFilterNet3` model download (Phase 4).
 ///
 /// Weights are NEVER bundled in Git or installers; they are fetched on user request
-/// and verified against the pinned SHA-256 digest.
+/// into `%ProgramData%\Klear\models\` and verified against the pinned SHA-256 digest
+/// both on download and before loading inside the Phase 5 Session 0 APO.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelManifest {
     /// Human-readable model identifier.
@@ -115,6 +121,9 @@ pub trait Denoiser: Send {
     fn latency_samples(&self) -> usize;
 
     /// Resets internal recurrent state.
+    ///
+    /// Note: Full recurrent state re-initialization is intended for stream setup / control
+    /// threads (off the real-time audio hot path).
     fn reset(&mut self);
 
     /// Processes exactly `self.frame_size()` mono samples in place (`[-1.0, 1.0]`).
@@ -147,7 +156,8 @@ impl Denoiser for BypassDenoiser {
     }
 }
 
-/// Pure-Rust real-time `RNNoise` denoiser (`nnnoiseless`) with pre-allocated scratch buffers.
+/// Pure-Rust real-time `RNNoise` denoiser (`nnnoiseless`) with pre-allocated scratch buffers
+/// and eager off-RT planner warmup.
 pub struct RnnoiseDenoiser {
     state: Box<DenoiseState<'static>>,
     input_scratch: [f32; AI_FRAME_SIZE],
@@ -170,9 +180,18 @@ impl Default for RnnoiseDenoiser {
 }
 
 impl RnnoiseDenoiser {
-    /// Allocates `RNNoise` state and scratch buffers once (off the real-time thread).
+    /// Allocates `RNNoise` state and scratch buffers once (off the real-time thread) and warms up
+    /// lazy internal FFT/DCT tables so the very first [`Denoiser::process_frame`] call allocates zero bytes.
     #[must_use]
     pub fn new() -> Self {
+        // Warm up nnnoiseless global DCT/window tables & FFT planners off the real-time thread
+        // using a non-silent probe frame (exact silence skips RNN/DCT paths inside nnnoiseless),
+        // then start from a pristine DenoiseState.
+        let mut warmup = DenoiseState::new();
+        let probe_in = [1.0_f32; AI_FRAME_SIZE];
+        let mut probe_out = [0.0_f32; AI_FRAME_SIZE];
+        let _ = warmup.process_frame(&mut probe_out, &probe_in);
+
         Self {
             state: DenoiseState::new(),
             input_scratch: [0.0; AI_FRAME_SIZE],
@@ -229,13 +248,16 @@ impl Denoiser for RnnoiseDenoiser {
 /// without allocating on the audio thread.
 #[derive(Debug)]
 pub struct DenoiserEngine {
-    mode: DenoiserMode,
+    requested_mode: DenoiserMode,
     rnnoise: RnnoiseDenoiser,
     last_vad: f32,
     in_buf: [f32; AI_FRAME_SIZE],
     out_buf: [f32; AI_FRAME_SIZE],
     in_len: usize,
     out_pos: usize,
+    /// Smooth 10 ms fade-in counter (`0..AI_FRAME_SIZE`) triggered on `Bypass -> Active` switches
+    /// to avoid clicks without reallocating recurrent state on the real-time thread.
+    fade_in_pos: usize,
 }
 
 impl Default for DenoiserEngine {
@@ -249,30 +271,63 @@ impl DenoiserEngine {
     #[must_use]
     pub fn new(mode: DenoiserMode) -> Self {
         Self {
-            mode,
+            requested_mode: mode,
             rnnoise: RnnoiseDenoiser::new(),
             last_vad: 0.0,
             in_buf: [0.0; AI_FRAME_SIZE],
             out_buf: [0.0; AI_FRAME_SIZE],
             in_len: 0,
             out_pos: AI_FRAME_SIZE,
+            fade_in_pos: AI_FRAME_SIZE,
         }
     }
 
-    /// Switches the active denoiser mode (note: `DeepFilter3` falls back to `RNNoise` until Phase 4 model is loaded).
+    /// Switches the active denoiser mode on the real-time thread without allocating.
+    ///
+    /// Note: `DenoiserMode::DeepFilter3` falls back to [`DenoiserMode::Rnnoise`] until Phase 4
+    /// weights are loaded (inspect [`Self::effective_mode`] or [`Self::is_fallback_active`]).
     pub fn set_mode(&mut self, mode: DenoiserMode) {
-        if self.mode != mode {
-            self.mode = mode;
-            self.in_len = 0;
-            self.out_pos = AI_FRAME_SIZE;
+        if self.requested_mode != mode {
+            let was_bypass = matches!(self.requested_mode, DenoiserMode::Bypass);
+            self.requested_mode = mode;
+            self.flush_buffers();
+            if was_bypass && !matches!(mode, DenoiserMode::Bypass) {
+                self.fade_in_pos = 0;
+            }
         }
     }
 
-    /// Returns the currently configured mode.
+    /// Clears internal frame staging buffers without allocating (real-time safe).
+    pub fn flush_buffers(&mut self) {
+        self.in_buf.fill(0.0);
+        self.out_buf.fill(0.0);
+        self.in_len = 0;
+        self.out_pos = AI_FRAME_SIZE;
+    }
+
+    /// Returns the user-requested denoiser mode.
     #[inline]
     #[must_use]
     pub const fn mode(&self) -> DenoiserMode {
-        self.mode
+        self.requested_mode
+    }
+
+    /// Returns the mode actually running right now (reports [`DenoiserMode::Rnnoise`] when
+    /// [`DenoiserMode::DeepFilter3`] is requested before Phase 4 weights are installed).
+    #[inline]
+    #[must_use]
+    pub const fn effective_mode(&self) -> DenoiserMode {
+        match self.requested_mode {
+            DenoiserMode::Bypass => DenoiserMode::Bypass,
+            DenoiserMode::Rnnoise | DenoiserMode::DeepFilter3 => DenoiserMode::Rnnoise,
+        }
+    }
+
+    /// Returns `true` if the requested backend is currently falling back to `RNNoise`.
+    #[inline]
+    #[must_use]
+    pub const fn is_fallback_active(&self) -> bool {
+        matches!(self.requested_mode, DenoiserMode::DeepFilter3)
     }
 
     /// Returns the most recent Voice Activity Detection probability (`[0.0, 1.0]`).
@@ -288,7 +343,7 @@ impl DenoiserEngine {
     /// (the standard 10 ms Windows WASAPI/APO case), frames are processed directly in place.
     #[inline]
     pub fn process_block(&mut self, samples: &mut [f32]) -> f32 {
-        if matches!(self.mode, DenoiserMode::Bypass) {
+        if matches!(self.effective_mode(), DenoiserMode::Bypass) {
             for s in samples.iter_mut() {
                 *s = sanitize_sample(*s);
             }
@@ -300,6 +355,7 @@ impl DenoiserEngine {
         if self.in_len == 0 && self.out_pos == AI_FRAME_SIZE && samples.len() % AI_FRAME_SIZE == 0 {
             for chunk in samples.chunks_exact_mut(AI_FRAME_SIZE) {
                 self.last_vad = self.rnnoise.process_frame(chunk);
+                self.apply_fade_in(chunk);
             }
             return self.last_vad;
         }
@@ -308,16 +364,17 @@ impl DenoiserEngine {
         for sample in samples.iter_mut() {
             let input_sample = sanitize_sample(*sample);
 
-            let out_sample = if self.out_pos < AI_FRAME_SIZE {
-                let s = self.out_buf[self.out_pos];
+            let out_sample = if let Some(&s) = self.out_buf.get(self.out_pos) {
                 self.out_pos += 1;
                 s
             } else {
                 0.0
             };
 
-            self.in_buf[self.in_len] = input_sample;
-            self.in_len += 1;
+            if let Some(slot) = self.in_buf.get_mut(self.in_len) {
+                *slot = input_sample;
+                self.in_len += 1;
+            }
 
             if self.in_len == AI_FRAME_SIZE {
                 self.out_buf.copy_from_slice(&self.in_buf);
@@ -326,10 +383,58 @@ impl DenoiserEngine {
                 self.out_pos = 0;
             }
 
-            *sample = out_sample;
+            let final_sample = if self.fade_in_pos < AI_FRAME_SIZE {
+                let gain = self.fade_in_pos as f32 / AI_FRAME_SIZE as f32;
+                self.fade_in_pos += 1;
+                sanitize_sample(out_sample * gain)
+            } else {
+                out_sample
+            };
+
+            *sample = final_sample;
         }
 
         self.last_vad
+    }
+
+    /// Processes a final short tail slice (`< 480` samples) for offline WAV processing by
+    /// zero-padding to one full 480-sample frame so trailing speech is never discarded.
+    pub fn process_final_tail(&mut self, tail: &mut [f32]) -> f32 {
+        if tail.is_empty() || matches!(self.effective_mode(), DenoiserMode::Bypass) {
+            for s in tail.iter_mut() {
+                *s = sanitize_sample(*s);
+            }
+            return 1.0;
+        }
+        if tail.len() >= AI_FRAME_SIZE {
+            return self.process_block(tail);
+        }
+
+        let mut padded = [0.0_f32; AI_FRAME_SIZE];
+        for (dst, &src) in padded.iter_mut().zip(tail.iter()) {
+            *dst = sanitize_sample(src);
+        }
+        let vad = self.rnnoise.process_frame(&mut padded);
+        self.last_vad = vad;
+        for (dst, &src) in tail.iter_mut().zip(padded.iter()) {
+            *dst = src;
+        }
+        vad
+    }
+
+    #[inline]
+    fn apply_fade_in(&mut self, chunk: &mut [f32]) {
+        if self.fade_in_pos >= AI_FRAME_SIZE {
+            return;
+        }
+        for sample in chunk.iter_mut() {
+            if self.fade_in_pos >= AI_FRAME_SIZE {
+                break;
+            }
+            let gain = self.fade_in_pos as f32 / AI_FRAME_SIZE as f32;
+            self.fade_in_pos += 1;
+            *sample = sanitize_sample(*sample * gain);
+        }
     }
 }
 
@@ -379,13 +484,21 @@ mod tests {
     }
 
     #[test]
-    fn arbitrary_block_sizes_process_cleanly() {
-        let mut engine = DenoiserEngine::new(DenoiserMode::Rnnoise);
+    fn arbitrary_block_sizes_and_fallback_reporting_work_cleanly() {
+        let mut engine = DenoiserEngine::new(DenoiserMode::DeepFilter3);
+        assert!(engine.is_fallback_active());
+        assert_eq!(engine.effective_mode(), DenoiserMode::Rnnoise);
+
         let mut buf = [0.05_f32; 256];
         for _ in 0..20 {
             let vad = engine.process_block(&mut buf);
             assert!((0.0..=1.0).contains(&vad));
             assert!(buf.iter().all(|s| s.is_finite()));
         }
+
+        let mut tail = [0.1_f32; 123];
+        let vad = engine.process_final_tail(&mut tail);
+        assert!((0.0..=1.0).contains(&vad));
+        assert!(tail.iter().all(|s| s.is_finite()));
     }
 }

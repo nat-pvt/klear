@@ -1,8 +1,8 @@
-//! Hysteresis noise gate with attack, hold, release, and floor attenuation.
+//! Hysteresis noise gate with attack, hold, release, smooth bypass, and floor attenuation.
 
 use serde::{Deserialize, Serialize};
 
-use crate::math::{db_to_linear, linear_to_db, sanitize_sample, time_constant_coeff};
+use crate::math::{db_to_linear, linear_to_db, safe_clamp, sanitize_sample, time_constant_coeff};
 
 /// Parameters for [`NoiseGate`].
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -69,7 +69,7 @@ impl NoiseGate {
     pub fn new(sample_rate: f32, params: NoiseGateParams) -> Self {
         let mut gate = Self {
             params,
-            sample_rate,
+            sample_rate: safe_clamp(sample_rate, 8_000.0, 384_000.0, 48_000.0),
             state: GateState::Closed,
             env: 0.0,
             gain: 1.0,
@@ -96,7 +96,7 @@ impl NoiseGate {
 
     /// Updates sample rate and recalculates time constants.
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
-        self.sample_rate = sample_rate;
+        self.sample_rate = safe_clamp(sample_rate, 8_000.0, 384_000.0, 48_000.0);
         self.recompute();
     }
 
@@ -116,19 +116,23 @@ impl NoiseGate {
     #[inline]
     #[must_use]
     pub fn gain_reduction_db(&self) -> f32 {
-        if !self.params.enabled {
+        if !self.params.enabled && (self.gain - 1.0).abs() < 1.0e-5 {
             return 0.0;
         }
         linear_to_db(self.gain).min(0.0)
     }
 
-    /// Processes a single sample in place.
+    /// Processes a single sample in place with smooth enable/disable transitions.
     #[inline]
     pub fn process_sample(&mut self, sample: f32) -> f32 {
         let x = sanitize_sample(sample);
         if !self.params.enabled {
-            self.gain = 1.0;
-            return x;
+            if (self.gain - 1.0).abs() < 1.0e-6 {
+                self.gain = 1.0;
+                return x;
+            }
+            self.gain = sanitize_sample(1.0 + self.gain_attack_coeff * (self.gain - 1.0));
+            return sanitize_sample(x * self.gain);
         }
 
         let level = x.abs();
@@ -179,8 +183,11 @@ impl NoiseGate {
     /// Processes a buffer of samples in place.
     #[inline]
     pub fn process_block(&mut self, samples: &mut [f32]) {
-        if !self.params.enabled {
+        if !self.params.enabled && (self.gain - 1.0).abs() < 1.0e-6 {
             self.gain = 1.0;
+            for sample in samples.iter_mut() {
+                *sample = sanitize_sample(*sample);
+            }
             return;
         }
         for sample in samples.iter_mut() {
@@ -189,19 +196,22 @@ impl NoiseGate {
     }
 
     fn recompute(&mut self) {
-        let sr = self.sample_rate.max(8_000.0);
-        let open_db = self.params.open_threshold_db.clamp(-96.0, 0.0);
-        let close_db = self.params.close_threshold_db.clamp(-96.0, open_db);
+        let sr = safe_clamp(self.sample_rate, 8_000.0, 384_000.0, 48_000.0);
+        let open_db = safe_clamp(self.params.open_threshold_db, -96.0, 0.0, -42.0);
+        let close_db = safe_clamp(self.params.close_threshold_db, -96.0, open_db, open_db);
+        let range_db = safe_clamp(self.params.range_db, -120.0, 0.0, -60.0);
+        let hold_ms = safe_clamp(self.params.hold_ms, 0.0, 2_000.0, 80.0);
+        let attack_ms = safe_clamp(self.params.attack_ms, 0.2, 200.0, 4.0);
+        let release_ms = safe_clamp(self.params.release_ms, 5.0, 2_000.0, 150.0);
 
         self.open_thresh_lin = db_to_linear(open_db);
         self.close_thresh_lin = db_to_linear(close_db);
-        self.floor_gain = db_to_linear(self.params.range_db.clamp(-120.0, 0.0));
-        self.hold_samples = ((self.params.hold_ms.clamp(0.0, 2000.0) * 0.001) * sr) as u32;
+        self.floor_gain = db_to_linear(range_db);
+        self.hold_samples = ((hold_ms * 0.001) * sr) as u32;
 
         self.env_attack_coeff = time_constant_coeff(1.0, sr);
         self.env_release_coeff = time_constant_coeff(25.0, sr);
-        self.gain_attack_coeff = time_constant_coeff(self.params.attack_ms.clamp(0.2, 200.0), sr);
-        self.gain_release_coeff =
-            time_constant_coeff(self.params.release_ms.clamp(5.0, 2000.0), sr);
+        self.gain_attack_coeff = time_constant_coeff(attack_ms, sr);
+        self.gain_release_coeff = time_constant_coeff(release_ms, sr);
     }
 }
