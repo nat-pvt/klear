@@ -16,8 +16,20 @@ jobs:
       !github.event.release.prerelease &&
       !startsWith(github.event.release.tag_name, 'v0.')
     steps:
+      - name: Check Winget token availability
+        id: check_token
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:WINGET_TOKEN)) {
+            "has_token=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            "has_token=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
       - name: Publish to microsoft/winget-pkgs
-        if: ${{ secrets.WINGET_TOKEN != '' }}
+        if: steps.check_token.outputs.has_token == 'true'
         uses: vedantmgoyal9/winget-releaser@main
         with:
           identifier: nat-pvt.Klear
