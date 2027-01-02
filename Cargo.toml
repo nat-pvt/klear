@@ -5,6 +5,7 @@ members = [
     "crates/klear-ai",
     "crates/klear-presets",
     "crates/klear-ipc",
+    "crates/klear-win-audio",
     "apps/klear-bench",
 ]
 
@@ -23,6 +24,7 @@ categories = ["multimedia::audio"]
 klear-dsp = { version = "0.1.0", path = "crates/klear-dsp" }
 klear-ai = { version = "0.1.0", path = "crates/klear-ai" }
 klear-presets = { version = "0.1.0", path = "crates/klear-presets" }
+klear-ipc = { version = "0.1.0", path = "crates/klear-ipc" }
 
 clap = { version = "4.5", features = ["derive"] }
 hound = "3.5"

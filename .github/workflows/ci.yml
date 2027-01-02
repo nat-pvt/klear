@@ -41,6 +41,7 @@ jobs:
           -p klear-ai
           -p klear-presets
           -p klear-ipc
+          -p klear-win-audio
           -p klear-bench
           --all-targets -- -D warnings
 
@@ -51,6 +52,7 @@ jobs:
           -p klear-ai
           -p klear-presets
           -p klear-ipc
+          -p klear-win-audio
           -p klear-bench
 
       - name: Real-time CPU budget smoke benchmark
