@@ -33,13 +33,14 @@ Klear separates portable real-time DSP from Windows system integration so the au
 * `crates/klear-ai` — Modular `Denoiser` trait with built-in RNNoise (`nnnoiseless`) and on-demand DeepFilterNet3 integration.
 * `crates/klear-presets` — TOML/JSON profile persistence, built-in voice presets, and **AutoEQ / Equalizer APO** `.txt` parser.
 * `crates/klear-ipc` — Shared protocol, atomic snapshots, and real-time VU-meter telemetry contracts between `klear-tray`, `klear-ui`, and `klear-win-apo`.
+* `crates/klear-win-audio` — Windows WASAPI per-application mixer (grouped by app), `IPolicyConfig` default endpoint switcher, virtual-cable detection, and real-time lock-free microphone engine (Virtual Cable + click-free A/B sidetone + auto-reconnect).
 * `apps/klear-bench` — Cross-platform CLI for offline WAV processing and real-time CPU budget benchmarking.
 
 See [docs/architecture.md](docs/architecture.md) and [docs/engineering-workflow.md](docs/engineering-workflow.md) for the full design and CI/CD specification.
 
 ---
 
-## Quick Start (Phase 1 — DSP & Benchmarks)
+## Quick Start (Phases 1 & 2 — DSP, Benchmarks & Windows WASAPI)
 
 Requires Rust `1.85+` (Edition 2024):
 
@@ -52,6 +53,11 @@ cargo run --release -p klear-bench -- --synthetic --seconds 10 --preset radio
 
 # Process a real 48 kHz WAV file with a voice preset and optional AutoEQ profile
 cargo run --release -p klear-bench -- --input noisy_mic.wav --output clean_mic.wav --preset discord-clear
+
+# (Windows) List audio endpoints & virtual cables, inspect per-app mixer, or test live mic Sidetone A/B
+cargo run --release -p klear-win-audio --example audio_cli -- devices
+cargo run --release -p klear-win-audio --example audio_cli -- mixer
+cargo run --release -p klear-win-audio --example audio_cli -- mic --preset discord-clear --sidetone-on
 ```
 
 ---
@@ -59,7 +65,7 @@ cargo run --release -p klear-bench -- --input noisy_mic.wav --output clean_mic.w
 ## Roadmap
 
 * [x] **Phase 1 — Portable DSP Core & Bench:** `klear-dsp`, `klear-ai` (RNNoise), `klear-presets` (AutoEQ/Equalizer APO parser + voice presets), `klear-ipc`, `klear-bench`, CI/CD & governance.
-* [ ] **Phase 2 — Windows WASAPI (`klear-win-audio`):** Per-app mixer, output device switcher, A/B mic sidetone monitor, virtual cable fallback.
+* [x] **Phase 2 — Windows WASAPI (`klear-win-audio`):** Per-app mixer, output device switcher, A/B mic sidetone monitor, virtual cable fallback.
 * [ ] **Phase 3 — Native 2-Process UI (`klear-tray` + `klear-ui`):** Win32 tray, global hotkeys, Named Pipe IPC, `iced` UI with interactive 10-band EQ canvas.
 * [ ] **Phase 4 — On-Demand DeepFilterNet3:** In-app model downloader with SHA-256 verification and real-time `DeepFilterDenoiser` backend.
 * [ ] **Phase 5 — User-Mode Windows APO (`klear-win-apo`) & v1.0:** Zero-virtual-cable system processing (`audiodg.exe`), automatic Windows Update recovery, 1-click rollback, Inno Setup installer & Winget.

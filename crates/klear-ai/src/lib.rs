@@ -26,6 +26,11 @@ pub const AI_FRAME_SIZE: usize = 480;
 const RNNOISE_SCALE: f32 = 32_768.0;
 const RNNOISE_INV_SCALE: f32 = 1.0 / RNNOISE_SCALE;
 
+/// Sub-24-bit silence floor (`-180 dBFS`) below which samples are zeroed before `nnnoiseless`
+/// so upstream IIR anti-denormal offsets (`~1e-18`) cannot trigger x86 subnormal slowdowns
+/// inside `nnnoiseless`'s FFT/pitch/GRU pipelines on muted or silent microphones.
+const RNNOISE_SILENCE_FLOOR: f32 = 1.0e-9;
+
 /// Relative directory under `%ProgramData%` storing user-downloaded AI models
 /// (readable by `LOCAL SERVICE` for Phase 5 Session 0 APO access).
 pub const MODELS_REL_DIR: &str = r"Klear\models";
@@ -225,7 +230,12 @@ impl Denoiser for RnnoiseDenoiser {
         }
 
         for (dst, &src) in self.input_scratch.iter_mut().zip(frame.iter()) {
-            *dst = (sanitize_sample(src) * RNNOISE_SCALE).clamp(-32_768.0, 32_767.0);
+            let clean = sanitize_sample(src);
+            *dst = if clean.abs() < RNNOISE_SILENCE_FLOOR {
+                0.0
+            } else {
+                (clean * RNNOISE_SCALE).clamp(-32_768.0, 32_767.0)
+            };
         }
 
         let vad = self
@@ -500,5 +510,14 @@ mod tests {
         let vad = engine.process_final_tail(&mut tail);
         assert!((0.0..=1.0).contains(&vad));
         assert!(tail.iter().all(|s| s.is_finite()));
+    }
+
+    #[test]
+    fn sub_silence_floor_anti_denormal_offsets_flush_to_zero() {
+        let mut rnnoise = RnnoiseDenoiser::new();
+        let mut frame = [1.0e-18_f32; AI_FRAME_SIZE];
+        let vad = rnnoise.process_frame(&mut frame);
+        assert!((0.0..=1.0).contains(&vad));
+        assert!(frame.iter().all(|&s| s == 0.0));
     }
 }
