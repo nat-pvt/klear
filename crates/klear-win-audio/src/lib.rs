@@ -152,6 +152,7 @@ impl MicEngine {
     ///
     /// # Errors
     /// Always returns [`WinAudioError::UnsupportedPlatform`].
+    #[allow(clippy::needless_pass_by_value)]
     pub fn start(config: MicEngineConfig) -> Result<Self> {
         let _ = config;
         Err(WinAudioError::UnsupportedPlatform)
